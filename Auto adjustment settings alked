@@ -1,0 +1,276 @@
+-- Delta Executor Auto Settings Script
+-- Pre-configured: Sensitivity 0.26 | Alkedion Sens 0.58 | Aim FOV 70 | Camera FOV 75
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Lighting = game:GetService("Lighting")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+-- =========================================================================
+-- DELTA CONFIG
+-- =========================================================================
+local CONFIG = {
+	Enabled = true,
+	SyncEverySeconds = 2, -- 0 kung ayaw ng automatic re-apply loop
+
+	Toggles = {
+		["BOOST FPS"] = false,
+		["HUD"] = true,
+		["SHADOW"] = false,
+		["COLORFULL"] = true,
+		["AURA"] = true,
+		["Hide Head Tag"] = false,
+		["ENEMY KILL FX"] = true,
+		["LEFT AIM RIGHT"] = false,
+		["GUN FX"] = true,
+		["REALISTIC ROLL"] = true,
+		["ZOOM LOCK"] = false,
+		["ADS"] = false,
+		["AS CROSSHAIR"] = false,
+		["OWNED EFFECT"] = true,
+		["OTHER EFFECT"] = true,
+		["AUTO RUN"] = false,
+		["FireMove"] = false,
+		["LOW DEVICE"] = false,
+		["KFX SOUND"] = true,
+	},
+
+	-- Gameplay & Camera Settings
+	["BASE SENSITIVITY"] = 0.26,
+	["AIM SENSTIVITY"] = 0.58, -- Alkedion Sensitivity
+	["CAMERA FOV"] = 75,
+	["AIM FOV"] = 70,
+	["FIRE RATE"] = nil,
+	["KFX SOUND VOLUME"] = 100,
+
+	-- Optional Lighting Brightness (nil = default, 1 = ~50% standard)
+	Brightness = nil,
+}
+-- =========================================================================
+
+local function findOptionsContainer()
+	local ok, result = pcall(function()
+		local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		if not playerGui then
+			return nil
+		end
+
+		for _, obj in ipairs(playerGui:GetDescendants()) do
+			if obj:IsA("Frame") and obj.Name == "MainFrame" then
+				local options = obj:FindFirstChild("Options")
+				local container = options and options:FindFirstChild("Container")
+				if container then
+					return container
+				end
+			end
+		end
+		return nil
+	end)
+
+	return ok and result or nil
+end
+
+local function findSettingRemote()
+	local ok, remote = pcall(function()
+		local sharedFolder = ReplicatedStorage:FindFirstChild("Shared")
+		local settingShared = sharedFolder and sharedFolder:FindFirstChild("settingShared")
+		local commModule = settingShared and settingShared:FindFirstChild("comm")
+		if commModule and commModule:IsA("ModuleScript") then
+			local comm = require(commModule)
+			if comm and type(comm.new) == "function" then
+				local bus = comm.new("settingEvents")
+				if bus and type(bus.remoteEvent) == "function" then
+					return bus:remoteEvent("setting")
+				end
+			end
+		end
+		return nil
+	end)
+
+	return ok and remote or nil
+end
+
+local function applyVisualToggles(container)
+	if not container then
+		return
+	end
+
+	for _, descendant in ipairs(container:GetDescendants()) do
+		if descendant:IsA("Frame") and (descendant.Name == "[Toggle]" or descendant.Name == "FIREAIM" or descendant.Name == "[MacroToggle]") then
+			local label = descendant:FindFirstChild("Label")
+			local toggleHolder = descendant:FindFirstChild("ToggleHolder")
+			local square = toggleHolder and toggleHolder:FindFirstChild("Square")
+
+			if label and square and CONFIG.Toggles[label.Text] ~= nil then
+				local isOn = CONFIG.Toggles[label.Text] == true
+				pcall(function()
+					square.Position = isOn
+						and UDim2.new(0.7, 0, square.Position.Y.Scale, 0)
+						or UDim2.new(-0.1, 0, square.Position.Y.Scale, 0)
+					square.BackgroundColor3 = isOn
+						and Color3.fromRGB(255, 167, 44)
+						or Color3.fromRGB(217, 217, 217)
+					square:SetAttribute("Toggled", isOn)
+				end)
+			end
+		end
+	end
+end
+
+local function applyNumericTextBoxes(container)
+	if not container then
+		return
+	end
+
+	local valuesByLabel = {
+		["AIM SENSTIVITY"] = CONFIG["AIM SENSTIVITY"],
+		["CAMERA FOV"] = CONFIG["CAMERA FOV"],
+		["AIM FOV"] = CONFIG["AIM FOV"],
+		["FIRE RATE"] = CONFIG["FIRE RATE"],
+	}
+
+	for _, descendant in ipairs(container:GetDescendants()) do
+		if descendant:IsA("TextBox") then
+			local parent = descendant.Parent
+			local grandParent = parent and parent.Parent
+			local label = grandParent and grandParent:FindFirstChild("Label")
+
+			if label and label:IsA("TextLabel") then
+				local val = valuesByLabel[label.Text]
+				if type(val) == "number" then
+					local formatted = (label.Text == "AIM SENSTIVITY" or label.Text == "FIRE RATE")
+						and tostring(val)
+						or tostring(math.floor(val))
+
+					pcall(function()
+						descendant.PlaceholderText = formatted
+						if not descendant:IsFocused() then
+							descendant.Text = formatted
+						end
+					end)
+				end
+			end
+		end
+	end
+end
+
+local function applySoundSlider(container)
+	if not container or type(CONFIG["KFX SOUND VOLUME"]) ~= "number" then
+		return
+	end
+
+	local vol = math.clamp(math.floor(CONFIG["KFX SOUND VOLUME"] + 0.5), 0, 100)
+
+	for _, descendant in ipairs(container:GetDescendants()) do
+		if descendant:IsA("Frame") and descendant.Name == "[LeveledSlider]" then
+			local label = descendant:FindFirstChild("Label")
+			if label and label:IsA("TextLabel") and label.Text == "KFX SOUND" then
+				local sliderHolder = descendant:FindFirstChild("SliderHolder")
+				local btn = sliderHolder and sliderHolder:FindFirstChild("ImageButton")
+				local amount = descendant:FindFirstChild("Amount")
+
+				pcall(function()
+					if btn then
+						btn.Position = UDim2.new(vol / 100, 0, btn.Position.Y.Scale, 0)
+					end
+					if amount and amount:IsA("TextLabel") then
+						amount.Text = tostring(vol)
+					end
+				end)
+			end
+		end
+	end
+end
+
+local function applyAllSettings(fireRemotes: boolean?)
+	if not CONFIG.Enabled then
+		return
+	end
+
+	local container = findOptionsContainer()
+	applyVisualToggles(container)
+	applyNumericTextBoxes(container)
+	applySoundSlider(container)
+
+	-- Lighting & Color adjustments
+	pcall(function()
+		Lighting.GlobalShadows = CONFIG.Toggles["SHADOW"] == true
+
+		local cc = Lighting:FindFirstChild("ColorCorrection")
+		if cc and cc:IsA("ColorCorrectionEffect") then
+			cc.Saturation = (CONFIG.Toggles["COLORFULL"] == true) and 1 or 0.1
+		end
+
+		if type(CONFIG.Brightness) == "number" then
+			Lighting.Brightness = CONFIG.Brightness
+		end
+	end)
+
+	-- Camera FOV
+	pcall(function()
+		if type(CONFIG["CAMERA FOV"]) == "number" and Workspace.CurrentCamera then
+			Workspace.CurrentCamera.FieldOfView = CONFIG["CAMERA FOV"]
+		end
+	end)
+
+	-- Character attributes
+	pcall(function()
+		local char = LocalPlayer.Character
+		if char then
+			char:SetAttribute("KillEffect", CONFIG.Toggles["ENEMY KILL FX"] == true)
+			char:SetAttribute("SideAim", CONFIG.Toggles["LEFT AIM RIGHT"] == true)
+			char:SetAttribute("RRoll", CONFIG.Toggles["REALISTIC ROLL"] == true)
+			char:SetAttribute("ZoomLock", CONFIG.Toggles["ZOOM LOCK"] == true)
+
+			if CONFIG.Toggles["GUN FX"] == true then
+				char:SetAttribute("KillEffectMode", "SelfOnly")
+			end
+
+			if type(CONFIG["FIRE RATE"]) == "number" then
+				local clamped = math.clamp(CONFIG["FIRE RATE"], 0.1, 1)
+				char:SetAttribute("FIRERATE", tostring(clamped))
+			end
+		end
+	end)
+
+	-- Optional remote sync
+	if fireRemotes then
+		pcall(function()
+			local remote = findSettingRemote()
+			if remote then
+				if type(CONFIG["AIM SENSTIVITY"]) == "number" then
+					remote:fire("AIM SENSTIVITY", CONFIG["AIM SENSTIVITY"])
+				end
+				if type(CONFIG["CAMERA FOV"]) == "number" then
+					remote:fire("CAMERA FOV", CONFIG["CAMERA FOV"])
+				end
+				if type(CONFIG["AIM FOV"]) == "number" then
+					remote:fire("AIM FOV", CONFIG["AIM FOV"])
+				end
+			end
+		end)
+	end
+end
+
+-- Unang run pag-execute sa Delta
+task.spawn(function()
+	applyAllSettings(true)
+end)
+
+-- Re-apply kada mag-respawn
+LocalPlayer.CharacterAdded:Connect(function()
+	task.wait(0.4)
+	applyAllSettings(false)
+end)
+
+-- Continuous sync loop para hindi ma-reset ng UI/camera scripts
+if type(CONFIG.SyncEverySeconds) == "number" and CONFIG.SyncEverySeconds > 0 then
+	task.spawn(function()
+		while CONFIG.Enabled do
+			task.wait(CONFIG.SyncEverySeconds)
+			applyAllSettings(false)
+		end
+	end)
+end
